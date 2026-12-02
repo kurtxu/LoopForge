@@ -514,7 +514,7 @@ const count = (html, needle) => html.split(needle).length - 1;
 // Groups list credentials in a fixed order.
 assert.deepEqual(cred.CREDENTIAL_GROUPS.map(g => g.id), ['platform', 'model']);
 assert.deepEqual(cred.CREDENTIAL_KINDS.filter(k => k.group === 'platform').map(k => k.key), ['gitToken', 'gitSshKey', 'gitHttpCredentials']);
-assert.deepEqual(cred.CREDENTIAL_KINDS.filter(k => k.group === 'model').map(k => k.key), ['codeBuddyApiKey', 'codexApiKey', 'claudeCodeApiKey', 'agentCli.opencode', 'agentCli.cursor', 'agentCli.agy', 'agentCli.kimi', 'agentCli.pi', 'agentCli.dsh', 'agentCli.zcode']);
+assert.deepEqual(cred.CREDENTIAL_KINDS.filter(k => k.group === 'model').map(k => k.key), ['codeBuddyApiKey', 'codexApiKey', 'claudeCodeApiKey', 'agentCli.opencode', 'agentCli.cursor', 'agentCli.agy', 'agentCli.kimi', 'agentCli.pi', 'agentCli.dsh', 'agentCli.zcode', 'openaiCompatible']);
 
 // Existing credentials are rows. The add controls own the available types.
 const html = credentialPanelHTML(user);
@@ -550,6 +550,9 @@ assert.equal(cred.kind('agentCli.zcode').models.engine, 'zcode');
 assert.ok(credentialSubline(cred.kind('codexApiKey'), {codexApiKeyConfigured: true, codexModels: [{id: 'hy4'}, {id: 'gpt-5.5'}]}).includes('2 个自定义模型'));
 assert.deepEqual(credentialClearPayload(cred.kind('codexApiKey')), {codexApiKeyClear: true, codexBaseUrl: '', codexModels: []});
 assert.deepEqual(credentialClearPayload(cred.kind('claudeCodeApiKey')), {claudeCodeApiKeyClear: true, claudeCodeBaseUrl: '', claudeCodeModels: []});
+assert.deepEqual(credentialSavePayload(cred.kind('openaiCompatible'), {secret: 'sk-1', extra: 'https://api.deepseek.com/v1', label: 'DeepSeek', models: [{id: 'deepseek-chat', name: 'Chat'}]}), {openaiCompatible: {apiKey: 'sk-1', baseUrl: 'https://api.deepseek.com/v1', label: 'DeepSeek', models: [{id: 'deepseek-chat', name: 'Chat'}]}});
+assert.deepEqual(credentialClearPayload(cred.kind('openaiCompatible')), {openaiCompatible: {apiKeyClear: true, baseUrl: '', label: '', models: []}});
+assert.equal(credentialConfigured(cred.kind('openaiCompatible'), {openaiCompatible: {apiKeyConfigured: true}}), true);
 assert.deepEqual(credentialClearPayload(cred.kind('agentCli.opencode')), {agentCliCredentials: {opencode: {apiKeyClear: true, baseUrl: '', protocol: '', models: []}}});
 assert.deepEqual(credentialClearPayload(cred.kind('agentCli.cursor')), {agentCliCredentials: {cursor: {apiKeyClear: true, baseUrl: '', protocol: '', models: []}}}, 'deleting the Cursor key drops the model catalog of that account');
 const catalogUser = {codexApiKeyConfigured: true, codexBaseUrl: 'https://gw.example/v1', codexModels: [{id: 'hy4', name: '混元 4'}, {id: 'gpt-5.5'}]};

@@ -50,6 +50,7 @@ type userConfigRow struct {
 	ClaudeCodeBaseURL            *string    `gorm:"column:claude_code_base_url;type:text"`
 	ClaudeCodeModels             *string    `gorm:"column:claude_code_models;type:text"`
 	AgentCLICredentials          *string    `gorm:"column:agent_cli_credentials;type:text"`
+	OpenAICompatible             *string    `gorm:"column:openai_compatible;type:text"`
 	AssistantDefaults            *string    `gorm:"column:assistant_defaults;type:text"`
 	Created                      *time.Time `gorm:"column:created_at"`
 	Updated                      *time.Time `gorm:"column:updated_at"`

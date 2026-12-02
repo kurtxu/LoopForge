@@ -14,6 +14,7 @@ export const EXECUTORS = [
   { id: "pi", icon: "terminal", label: "Pi", detail: "使用 Pi 与个人 API Key。" },
   { id: "dsh", icon: "terminal", label: "DeepSeek Harness", detail: "使用 DeepSeek Harness 与个人 API Key。" },
   { id: "zcode", icon: "terminal", label: "ZCode", detail: "使用 ZCode 与个人 API Key。" },
+  { id: "openai-api", icon: "globe", label: "OpenAI 兼容接口", detail: "直接调用 OpenAI 兼容的 Chat Completions，无需安装 CLI。写代码的 LOOP 节点和前端预览仍使用 CLI。" },
 ];
 
 // Bundled logo per CLI; an unknown CLI falls back to its model's brand.
@@ -28,6 +29,7 @@ export function personalEngineConfigured(user, engine) {
     case "codebuddy": return Boolean(user?.codeBuddyApiKeyConfigured);
     case "codex": return Boolean(user?.codexApiKeyConfigured);
     case "claude-code": return Boolean(user?.claudeCodeApiKeyConfigured);
+    case "openai-api": return Boolean(user?.openaiCompatible?.apiKeyConfigured);
     default: return Boolean(user?.agentCliCredentials?.[engine]?.apiKeyConfigured);
   }
 }
@@ -60,6 +62,7 @@ export const engineModels = (models, engine) =>
 // credentialHint turns it into a "去配置" button.
 export function engineMissingKeyMessage(engine) {
   if (engine.id === defaultEngine) return "请先在个人配置中配置自己的 CodeBuddy API Key";
+  if (engine.id === "openai-api") return "请先在个人配置中配置 OpenAI 兼容接口的 Base URL 和 API Key 后再使用该模型";
   return `请先在个人配置中配置 ${engine.name} API Key 后再使用 ${engine.name} 模型`;
 }
 

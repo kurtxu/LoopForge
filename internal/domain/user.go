@@ -43,6 +43,10 @@ type User struct {
 	CodeBuddyBaseURL             string     `json:"codeBuddyBaseUrl,omitempty"`
 	CodeBuddyInternetEnvironment string     `json:"codeBuddyInternetEnvironment,omitempty"`
 	CodeBuddyModels              []CLIModel `json:"codeBuddyModels,omitempty"`
+	// OpenAICompatible is a direct Chat Completions endpoint. It does not
+	// require a CLI binary. Coding SOP nodes and frontend preview builds
+	// still use a CLI executor.
+	OpenAICompatible OpenAICompatibleCredential `json:"openaiCompatible,omitempty"`
 	// DisabledAt is set while a platform administrator has 停用 the account:
 	// it cannot sign in and its sessions and API tokens stop working. Its
 	// data is kept, and 启用 restores access.
@@ -55,8 +59,26 @@ type User struct {
 // Disabled reports whether the account has been 停用.
 func (u User) Disabled() bool { return u.DisabledAt != nil && !u.DisabledAt.IsZero() }
 
-// HasExecutorCredential reports whether the user has their own key for a CLI.
+// OpenAIAPIKind is the engine id of the direct OpenAI-compatible HTTP provider.
+const OpenAIAPIKind = "openai-api"
+
+// OpenAICompatibleCredential is a user-configured Chat Completions endpoint
+// (DeepSeek, OpenRouter, SiliconFlow, vLLM, OneAPI, and other OpenAI-compatible
+// gateways). APIKey is stored like other secrets and removed from API responses.
+type OpenAICompatibleCredential struct {
+	Label            string     `json:"label,omitempty"`
+	BaseURL          string     `json:"baseUrl,omitempty"`
+	APIKey           string     `json:"apiKey,omitempty"`
+	APIKeyConfigured bool       `json:"apiKeyConfigured,omitempty"`
+	Models           []CLIModel `json:"models,omitempty"`
+}
+
+// HasExecutorCredential reports whether the user has their own key for a CLI
+// or a complete OpenAI-compatible endpoint.
 func (u User) HasExecutorCredential(kind string) bool {
+	if kind == OpenAIAPIKind {
+		return strings.TrimSpace(u.OpenAICompatible.APIKey) != "" && strings.TrimSpace(u.OpenAICompatible.BaseURL) != ""
+	}
 	var key string
 	switch kind {
 	case "codebuddy":
@@ -209,6 +231,8 @@ func PublicUser(u User) User {
 	u.GongfengTokenExpiresAt = time.Time{}
 	u.CodeBuddyAPIKeyConfigured = strings.TrimSpace(u.CodeBuddyAPIKey) != ""
 	u.CodeBuddyAPIKey = ""
+	u.OpenAICompatible.APIKeyConfigured = strings.TrimSpace(u.OpenAICompatible.APIKey) != ""
+	u.OpenAICompatible.APIKey = ""
 	if len(u.AgentCLICredentials) > 0 {
 		public := make(map[string]AgentCLICredential, len(u.AgentCLICredentials))
 		for kind, cred := range u.AgentCLICredentials {

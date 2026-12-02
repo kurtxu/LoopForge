@@ -233,7 +233,7 @@ func (h *assistantHandlers) models(c *gin.Context) {
 		if engine == "claude" {
 			engine = assistantEngineClaude
 		}
-		if !slices.Contains(assistantCLIEngines(), engine) {
+		if !slices.Contains(assistantCLIEngines(), engine) && !assistantDirectEngine(engine) {
 			c.JSON(400, gin.H{"error": "不支持的执行器"})
 			return
 		}
@@ -306,6 +306,9 @@ func (h *assistantHandlers) models(c *gin.Context) {
 		if !cloudPool {
 			for i := range catalog.Engines {
 				option := &catalog.Engines[i]
+				if assistantDirectEngine(option.ID) {
+					continue
+				}
 				if _, err := resolveAssistantEngineBin(option.ID); errors.Is(err, errAssistantCLIMissing) {
 					option.ServerMissing = true
 					option.ServerInstallable = runtime.OnDemandInstallable(option.ID)

@@ -3,7 +3,7 @@ import { EXECUTORS, personalEngineConfigured } from "./engines.js";
 // Personal credentials configured under 个人配置 → 个人凭证. Field names match
 // the inputs there so the parent page can scroll to and focus the right card.
 // Keep the rules in sync with credentialHint in web/app/access.js.
-const agentCLIFields = EXECUTORS.filter(({ id }) => !["codebuddy", "codex", "claude-code"].includes(id))
+const agentCLIFields = EXECUTORS.filter(({ id }) => !["codebuddy", "codex", "claude-code", "openai-api"].includes(id))
   .map(({ id, label }) => [`agentCli.${id}`, id === "cursor" ? "Cursor CLI" : label]);
 
 export const CREDENTIALS = {
@@ -12,6 +12,7 @@ export const CREDENTIALS = {
   codeBuddyApiKey: "CodeBuddy API Key",
   codexApiKey: "Codex API Key",
   claudeCodeApiKey: "Claude Code API Key",
+  openaiCompatible: "OpenAI 兼容接口",
   gitToken: "GitHub Git Token",
   gitSshKey: "Git SSH 密钥",
   gitHttpCredentials: "Git 访问令牌",
@@ -21,6 +22,7 @@ export function credentialFieldForEngine(engine) {
   if (engine === "codebuddy") return "codeBuddyApiKey";
   if (engine === "codex") return "codexApiKey";
   if (engine === "claude-code") return "claudeCodeApiKey";
+  if (engine === "openai-api") return "openaiCompatible";
   const field = `agentCli.${engine}`;
   return Object.hasOwn(CREDENTIALS, field) ? field : "executors";
 }
@@ -95,7 +97,7 @@ export function codeBuddyKeyWarning(key) {
   const text = String(key || "").trim();
   if (!text || text.startsWith("ck_")) return "";
   return /^sk-/i.test(text)
-    ? "这像是 DeepSeek、OpenAI 等第三方模型的 Key，CodeBuddy 会拒绝；第三方 Key 请在个人配置中改填到 Claude Code 或 Codex 凭证并设置 Base URL"
+    ? "这像是 DeepSeek、OpenAI 等第三方模型的 Key，CodeBuddy 会拒绝；第三方 Key 请改填到「OpenAI 兼容接口」，或填到 Claude Code / Codex 并设置 Base URL"
     : "CodeBuddy API Key 通常以 ck_ 开头，请确认复制的是 CodeBuddy 的 Key";
 }
 
@@ -169,12 +171,14 @@ export function credentialGuide(field, owner) {
 
 export function credentialFieldConfigured(user, field) {
   if (field === "executors") return EXECUTORS.some(({ id }) => personalEngineConfigured(user, id));
+  if (field === "openaiCompatible") return personalEngineConfigured(user, "openai-api");
   if (field.startsWith("agentCli.")) return personalEngineConfigured(user, field.slice("agentCli.".length));
   return Boolean(user?.[`${field}Configured`]);
 }
 
 const RULES = [
-  ["executors", /配置至少一个 CLI 的凭据|选择已配置个人凭据的执行器/],
+  ["executors", /配置至少一个 CLI 的凭据|配置至少一个执行器或 OpenAI 兼容接口|选择已配置个人凭据的执行器/],
+  ["openaiCompatible", /OpenAI 兼容接口[^。\n]{0,40}API Key/],
   ...agentCLIFields.map(([field, name]) => [field, new RegExp(`\\b${name}[^。\\n]{0,20}API Key`, "i")]),
   ["codexApiKey", /Codex[^。\n]{0,64}(?:API Key|\b40[13]\b)|\b40[13]\b[^。\n]{0,64}Codex/i],
   ["claudeCodeApiKey", /Claude Code[^。\n]{0,16}API Key/i],

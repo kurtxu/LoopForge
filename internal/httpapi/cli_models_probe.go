@@ -63,7 +63,7 @@ func (h *usersHandlers) probeCLIModels(c *gin.Context) {
 		return
 	}
 	engine := strings.TrimSpace(req.Engine)
-	if engine != assistantEngineCodeBuddy && !slices.Contains(assistantCLIEngines(), engine) {
+	if engine != assistantEngineCodeBuddy && !slices.Contains(assistantCLIEngines(), engine) && !assistantDirectEngine(engine) {
 		c.JSON(http.StatusBadRequest, cliModelProbeResult{Error: "不支持的 CLI：" + engine})
 		return
 	}

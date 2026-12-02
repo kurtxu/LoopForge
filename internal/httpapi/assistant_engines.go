@@ -30,7 +30,18 @@ const (
 	assistantEngineCodeBuddy = "codebuddy"
 	assistantEngineCodex     = "codex"
 	assistantEngineClaude    = "claude-code"
+	assistantEngineOpenAI    = domain.OpenAIAPIKind
 )
+
+// assistantDirectEngines are providers that call an HTTP API from the control
+// plane. They are not CLI binaries and cannot run coding SOP nodes.
+func assistantDirectEngines() []string {
+	return []string{assistantEngineOpenAI}
+}
+
+func assistantDirectEngine(engine string) bool {
+	return slices.Contains(assistantDirectEngines(), engine)
+}
 
 // assistantCLIEngines are the CLIs other than CodeBuddy, in switch order.
 func assistantCLIEngines() []string {
@@ -42,7 +53,7 @@ func assistantModelEngine(id string) (engine, model string) {
 	if rest, ok := strings.CutPrefix(id, assistantEngineCodeBuddy+":"); ok {
 		return assistantEngineCodeBuddy, strings.TrimSpace(rest)
 	}
-	for _, engine := range assistantCLIEngines() {
+	for _, engine := range append(assistantCLIEngines(), assistantDirectEngines()...) {
 		if rest, ok := strings.CutPrefix(id, engine+":"); ok {
 			return engine, strings.TrimSpace(rest)
 		}
@@ -75,6 +86,8 @@ func assistantEngineCredentialField(engine string) string {
 		return "codexApiKey"
 	case assistantEngineClaude:
 		return "claudeCodeApiKey"
+	case assistantEngineOpenAI:
+		return "openaiCompatible"
 	}
 	return "agentCli." + engine
 }
@@ -83,15 +96,14 @@ func assistantEngineCredentialField(engine string) string {
 // also shows where to add a key. CodeBuddy counts as configured when the
 // platform sponsors chats without one.
 func assistantEngineOptions(user domain.User, sponsored bool) []assistantEngineOption {
-	engines := append([]string{assistantEngineCodeBuddy}, assistantCLIEngines()...)
+	engines := append(append([]string{assistantEngineCodeBuddy}, assistantCLIEngines()...), assistantDirectEngines()...)
 	out := make([]assistantEngineOption, 0, len(engines))
 	for _, engine := range engines {
-		key, _ := assistantEngineCredential(user, engine)
 		out = append(out, assistantEngineOption{
 			ID:         engine,
 			Name:       assistantEngineLabel(engine),
-			Configured: key != "" || (engine == assistantEngineCodeBuddy && sponsored),
-			Personal:   key != "",
+			Configured: assistantEngineConfigured(user, engine) || (engine == assistantEngineCodeBuddy && sponsored),
+			Personal:   assistantEngineConfigured(user, engine),
 			Credential: assistantEngineCredentialField(engine),
 		})
 	}
@@ -104,6 +116,8 @@ func assistantEngineLabel(engine string) string {
 		return "Codex"
 	case assistantEngineClaude:
 		return "Claude Code"
+	case assistantEngineOpenAI:
+		return "OpenAI 兼容接口"
 	case assistantEngineCodeBuddy, "":
 		return "CodeBuddy"
 	}
@@ -118,6 +132,8 @@ func assistantEngineCredential(user domain.User, engine string) (apiKey, baseURL
 		return strings.TrimSpace(user.ClaudeCodeAPIKey), strings.TrimSpace(user.ClaudeCodeBaseURL)
 	case assistantEngineCodeBuddy:
 		return strings.TrimSpace(user.CodeBuddyAPIKey), strings.TrimSpace(user.CodeBuddyBaseURL)
+	case assistantEngineOpenAI:
+		return strings.TrimSpace(user.OpenAICompatible.APIKey), strings.TrimSpace(user.OpenAICompatible.BaseURL)
 	}
 	cred := user.AgentCLICredentials[engine]
 	if runtime.IsAgentCLI(engine) && engine != runtime.AgentCLICursor {
@@ -154,6 +170,9 @@ func assistantEngineCustomModels(user domain.User, engine string) []domain.CLIMo
 		return user.CodexModels
 	case assistantEngineClaude:
 		return user.ClaudeCodeModels
+	}
+	if engine == assistantEngineOpenAI {
+		return user.OpenAICompatible.Models
 	}
 	return user.AgentCLICredentials[engine].Models
 }
@@ -214,7 +233,7 @@ func assistantConversationEngine(messages []assistantMessage, legacyExecutor ...
 
 func assistantModelHasEnginePrefix(id string) bool {
 	id = strings.TrimSpace(id)
-	for _, engine := range append([]string{assistantEngineCodeBuddy}, assistantCLIEngines()...) {
+	for _, engine := range append(append([]string{assistantEngineCodeBuddy}, assistantCLIEngines()...), assistantDirectEngines()...) {
 		if _, ok := strings.CutPrefix(id, engine+":"); ok {
 			return true
 		}
@@ -229,6 +248,8 @@ func assistantLegacyExecutor(candidates ...string) string {
 		switch id := strings.ToLower(strings.TrimSpace(raw)); id {
 		case assistantEngineCodex:
 			return assistantEngineCodex
+		case assistantEngineOpenAI:
+			return assistantEngineOpenAI
 		case "claude", assistantEngineClaude:
 			return assistantEngineClaude
 		case "", assistantEngineCodeBuddy:
@@ -255,7 +276,21 @@ func assistantEngineSwitchRefusal(locked, model string) string {
 	return fmt.Sprintf("这个对话由 %s 回复，不能中途切换 CLI；请新建对话后使用 %s", assistantEngineLabel(locked), assistantEngineLabel(engine))
 }
 
+func assistantEngineConfigured(user domain.User, engine string) bool {
+	key, baseURL := assistantEngineCredential(user, engine)
+	if key == "" {
+		return false
+	}
+	if engine == assistantEngineOpenAI {
+		return baseURL != ""
+	}
+	return true
+}
+
 func assistantEngineMissingKey(engine string) string {
+	if engine == assistantEngineOpenAI {
+		return "请先在个人配置中配置 OpenAI 兼容接口的 Base URL 和 API Key 后再使用该模型"
+	}
 	return fmt.Sprintf("请先在个人配置中配置 %s API Key 后再使用 %s 模型", assistantEngineLabel(engine), assistantEngineLabel(engine))
 }
 
@@ -269,7 +304,7 @@ func (h *assistantHandlers) assistantTurnUser(stored domain.User, model string, 
 		if !assistantValidEngineModel(id) {
 			return stored, "", "模型 ID 无效"
 		}
-		if key, _ := assistantEngineCredential(stored, engine); !runnerLogin && key == "" {
+		if !runnerLogin && !assistantEngineConfigured(stored, engine) {
 			return stored, "", assistantEngineMissingKey(engine)
 		}
 		return stored, engine + ":" + id, ""
@@ -415,7 +450,7 @@ func assistantModelsForEngine(ctx context.Context, user domain.User, engine stri
 }
 
 func assistantEngineModels(ctx context.Context, user domain.User, runnerLogin map[string]bool) (models []assistantModel, cursorModelsPending bool) {
-	for _, engine := range assistantCLIEngines() {
+	for _, engine := range append(assistantCLIEngines(), assistantDirectEngines()...) {
 		key, _ := assistantEngineCredential(user, engine)
 		if key == "" && !runnerLogin[engine] && len(assistantSavedModels(user, engine)) == 0 {
 			continue
@@ -465,7 +500,7 @@ func assistantDiscoveryKey(protocol, apiKey, baseURL string) string {
 }
 
 func invalidateAssistantEngineDiscoveryCache(user domain.User) {
-	for _, engine := range assistantCLIEngines() {
+	for _, engine := range append(assistantCLIEngines(), assistantDirectEngines()...) {
 		key, baseURL := assistantEngineCredential(user, engine)
 		if key == "" || baseURL == "" {
 			continue
@@ -815,6 +850,8 @@ func assistantRequestModel(executor, model string) string {
 		return assistantEngineCodex + ":" + model
 	case "claude", assistantEngineClaude:
 		return assistantEngineClaude + ":" + model
+	case assistantEngineOpenAI:
+		return assistantEngineOpenAI + ":" + model
 	default:
 		if runtime.IsAgentCLI(executor) {
 			return strings.TrimSpace(executor) + ":" + model

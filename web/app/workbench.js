@@ -110,6 +110,15 @@ const CREDENTIAL_KINDS=[
     note:'未填写 Base URL 时连接 DeepSeek 官方服务。',protocols:[['chat','Chat Completions'],['responses','Responses'],['messages','Messages（Anthropic）']]}),
   agentCliCredentialKind('zcode',{name:'ZCode',logo:'glm',baseUrl:'https://open.bigmodel.cn/api/anthropic',
     note:'未填写 Base URL 时连接智谱 BigModel 的 Anthropic 兼容服务（Messages）。',protocols:[['messages','Messages（Anthropic）'],['chat','Chat Completions'],['responses','Responses']]}),
+  {key:'openaiCompatible',openaiAPI:true,group:'model',name:'OpenAI 兼容接口',short:'API Key',icon:'globe',
+    use:'不安装 CLI，直接调用 OpenAI 兼容的 Chat Completions',
+    description:'用于需求澄清、运行评测、Bot 回复、定时任务、标题摘要和对话。填写 Base URL、API Key 和模型即可，例如 DeepSeek、OpenRouter、SiliconFlow 或自建 vLLM / OneAPI。写代码的 LOOP 节点和前端预览仍使用 CLI 执行器。访问内网或明文 http 网关时，服务端需要配置 AGENTFLOW_APPROVAL_EGRESS_ALLOW_CIDRS。',
+    guide:[['在模型服务商或自建网关创建 API Key'],['记下 OpenAI 兼容的 Base URL，通常以 /v1 结尾'],['粘贴 Key 和 Base URL；保存后可获取或手动添加模型']],
+    placeholder:'请输入 API Key',
+    extra:{name:'openaiCompatible.baseUrl',label:'Base URL',placeholder:'https://api.deepseek.com/v1',url:true,required:()=>true,note:'必填'},
+    providerLabel:{name:'openaiCompatible.label',label:'提供商名称',placeholder:'例如 DeepSeek、OpenRouter'},
+    models:{name:'openaiCompatible.models',engine:'openai-api'},
+    impact:'澄清、评测、Bot、定时任务和对话将不能再使用这个接口，Base URL、名称与模型目录一并清空。'},
 ];
 function agentCliCredentialKind(cli,o){
   const field=`agentCli.${cli}.`,configurable=!!o.protocols;
@@ -126,8 +135,10 @@ function agentCliCredentialKind(cli,o){
     impact:`AI 对话将不能再切换到 ${o.name}，以 ${o.name} 运行的 LOOP 节点将无法执行${configurable?'，Base URL、协议与模型目录一并清空':''}。`};
 }
 function credentialValue(user,name){
-  const [scope,cli,field]=String(name).split('.');
-  return scope==='agentCli'&&field?user?.agentCliCredentials?.[cli]?.[field]:user?.[name];
+  const parts=String(name).split('.');
+  if(parts[0]==='agentCli'&&parts.length>=3)return user?.agentCliCredentials?.[parts[1]]?.[parts[2]];
+  if(parts[0]==='openaiCompatible'&&parts.length>=2)return user?.openaiCompatible?.[parts[1]];
+  return user?.[name];
 }
 function credentialProtocol(kind,user){
   const options=kind.protocol?.options||[],value=credentialValue(user,kind.protocol?.name||'');
@@ -528,7 +539,7 @@ const CREDENTIAL_PAT_WARNING='请填写 GitHub <b>个人访问令牌（PAT）</b
 function credentialKind(key){return CREDENTIAL_KINDS.find(kind=>kind.key===key)||null}
 // Kinds with a dialog manage several entries there instead of the inline editor.
 function credentialDialog(key){return credentialKind(key)?.dialog||null}
-function credentialConfigured(kind,user){if(kind.key==='gitToken')return !!user.gitHubCredentialConfigured;return !!credentialValue(user,kind.agentCli?kind.key+'.apiKeyConfigured':kind.key+'Configured')}
+function credentialConfigured(kind,user){if(kind.key==='gitToken')return !!user.gitHubCredentialConfigured;if(kind.openaiAPI)return !!user?.openaiCompatible?.apiKeyConfigured;return !!credentialValue(user,kind.agentCli?kind.key+'.apiKeyConfigured':kind.key+'Configured')}
 function credentialUser(){return userById(state.currentUser?.id)||{}}
 function credentialUI(){
   const userId=state.currentUser?.id;
@@ -550,7 +561,7 @@ function credentialSecretWarning(kind,value,baseUrl=''){
   const text=String(value||'').trim();
   if(kind?.key!=='codeBuddyApiKey'||String(baseUrl||'').trim()||!text||text.startsWith('ck_'))return '';
   return /^sk-/i.test(text)
-    ?'这像是 DeepSeek、OpenAI 等第三方模型的 Key，CodeBuddy 会拒绝；第三方 Key 请改填到 Claude Code 或 Codex 凭证并设置 Base URL'
+    ?'这像是 DeepSeek、OpenAI 等第三方模型的 Key，CodeBuddy 会拒绝；第三方 Key 请改填到「OpenAI 兼容接口」，或填到 Claude Code / Codex 并设置 Base URL'
     :'CodeBuddy API Key 通常以 ck_ 开头，请确认复制的是 CodeBuddy 的 Key';
 }
 // The value an extra field starts from. An old network environment preselects what it meant (china → 国内站),
@@ -600,6 +611,14 @@ function credentialBaseURLFieldHTML(value){
 }
 // Only the fields of one credential are sent; the server leaves the rest alone.
 function credentialSavePayload(kind,values={}){
+  if(kind.openaiAPI){
+    const entry={},secret=String(values.secret||'').trim();
+    if(secret)entry.apiKey=secret;
+    if(values.extra!==undefined)entry.baseUrl=String(values.extra||'').trim();
+    if(values.label!==undefined)entry.label=String(values.label||'').trim();
+    if(values.models!==undefined)entry.models=credentialCatalogStored(values.models);
+    return {openaiCompatible:entry};
+  }
   if(kind.agentCli){
     const entry={},secret=String(values.secret||'').trim();
     if(secret)entry.apiKey=secret;
@@ -615,6 +634,7 @@ function credentialSavePayload(kind,values={}){
   return payload;
 }
 function credentialClearPayload(kind){
+  if(kind.openaiAPI)return {openaiCompatible:{apiKeyClear:true,baseUrl:'',label:'',models:[]}};
   if(kind.agentCli){
     const entry={apiKeyClear:true,baseUrl:'',protocol:''};
     if(kind.models)entry.models=[];
@@ -726,6 +746,7 @@ function credentialEditorHTML(kind,user){
   const legacy=!!(kind.extra?.options&&codeBuddyEnvironmentLegacy(user[kind.extra.name]));
   return `<div class="credential-editor-form${kind.models?' has-catalog':''}"${kind.extra?` data-original="${escapeHTML(extraValue)}"`:''}${kind.protocol?` data-original-protocol="${escapeHTML(protocolValue)}"`:''}${legacy?' data-legacy="true"':''}>
     ${credentialFieldHTML({label:kind.short,note:'已配置 · 留空则不改',name:'secret',placeholder:'输入新值以替换',hint:kind.hint||''})}
+    ${kind.providerLabel?credentialFieldHTML({label:kind.providerLabel.label,note:'可选',name:'label',type:'text',value:credentialValue(user,kind.providerLabel.name)||'',placeholder:kind.providerLabel.placeholder,hint:''}):''}
     ${extraField}
     ${kind.baseURL?credentialBaseURLFieldHTML(credentialValue(user,kind.baseURL)):''}
     ${protocolField}
@@ -787,7 +808,7 @@ function credentialGroupHTML(group,user){
   return `<section class="credential-group" data-credential-group="${group.id}" aria-labelledby="credential-group-${group.id}">
     <header class="credential-group-title">
       <h2 id="credential-group-${group.id}" class="credential-group-heading">${group.name}</h2>
-      <p class="credential-group-note">${git?(scope?lfT('按仓库地址的协议、主机和端口匹配','Matches the protocol, host, and port of your repository URL'):lfT('访问私有仓库或推送代码时，配置该仓库对应的授权。','Set up authorization for a repository when you need private access or to push code.')):lfT('先选一个可用的执行器。可填写 API Key、在执行机器上登录，或使用管理员开放的共享 CodeBuddy 模型。','Start with one executor. Use an API key, sign in on a runner, or select a shared CodeBuddy model if an administrator has enabled one.')}</p>
+      <p class="credential-group-note">${git?(scope?lfT('按仓库地址的协议、主机和端口匹配','Matches the protocol, host, and port of your repository URL'):lfT('访问私有仓库或推送代码时，配置该仓库对应的授权。','Set up authorization for a repository when you need private access or to push code.')):lfT('先选一个可用的执行器。可填写 API Key、在执行机器上登录、配置 OpenAI 兼容接口，或使用管理员开放的共享 CodeBuddy 模型。不配置 CodeBuddy 也可以继续。','Start with any executor. Use an API key, sign in on a runner, configure an OpenAI-compatible API, or use a shared CodeBuddy model. CodeBuddy is optional.')}</p>
     </header>
     <div class="credential-group-body">
       <div class="credential-rows">${kinds.map(kind=>credentialRowHTML(kind,user)).join('')}${git?'<div data-credential-git-rows></div>':''}</div>
@@ -1212,7 +1233,8 @@ async function submitCredentialEditor(row,button){
       credentialSaved(key,'Git Token 校验通过，已保存');
       return;
     }
-    await saveCredential(key,{secret,extra:extra?.value,baseUrl:baseValue!==baseUrl?.defaultValue?baseValue:undefined,protocol:protocol?.value,models});
+    const label=form.querySelector('[name="label"]');
+    await saveCredential(key,{secret,extra:extra?.value,label:label?label.value:undefined,baseUrl:baseValue!==baseUrl?.defaultValue?baseValue:undefined,protocol:protocol?.value,models});
     credentialSaved(key,`${kind.name} 配置已保存`);
   }catch(err){toast(err.message,'err');setCredentialButtonBusy(button,'')}
 }

@@ -68,6 +68,9 @@ func (h *usersHandlers) user(c *gin.Context) {
 	for _, cred := range body.AgentCLICredentials {
 		baseURLs = append(baseURLs, cred.BaseURL)
 	}
+	if body.OpenAICompatible != nil {
+		baseURLs = append(baseURLs, body.OpenAICompatible.BaseURL)
+	}
 	for _, raw := range baseURLs {
 		if raw != nil && !validCLIBaseURL(*raw) {
 			c.JSON(http.StatusBadRequest, map[string]string{"error": errInvalidCLIBaseURL})

@@ -336,8 +336,7 @@ func scheduleLoginRunner(r *repo.Store, userID int64, projectID, engine string) 
 }
 
 func scheduleHasPersonalCredential(r *repo.Store, user domain.User, projectID, engine string) bool {
-	key, _ := assistantEngineCredential(user, engine)
-	return key != "" || scheduleLoginRunner(r, user.ID, projectID, engine).ID != ""
+	return assistantEngineConfigured(user, engine) || scheduleLoginRunner(r, user.ID, projectID, engine).ID != ""
 }
 
 // Keep explicit schedule selections, including a CLI's own default. Unset

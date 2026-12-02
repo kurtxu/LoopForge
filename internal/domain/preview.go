@@ -102,10 +102,9 @@ func (c *PreviewContract) SelectedExecutorID() string {
 	if id := strings.TrimSpace(c.ExecutorID); id != "" {
 		return id
 	}
-	model := strings.TrimSpace(c.Model)
-	if model != "" && model != PreviewDefaultModel && model != "default-model" {
-		// Old preview contracts could pin a CodeBuddy model without an executor.
-		return PreviewBuildExecutor
+	engine, _, pinned := splitPreviewModelPin(c.Model)
+	if pinned {
+		return engine
 	}
 	return ""
 }
@@ -114,10 +113,51 @@ func (c *PreviewContract) ModelOrDefault() string {
 	if c == nil {
 		return PreviewDefaultModel
 	}
-	if model := strings.TrimSpace(c.Model); model != "" {
-		return model
+	model := strings.TrimSpace(c.Model)
+	if model == "" {
+		return PreviewDefaultModel
 	}
-	return PreviewDefaultModel
+	if exec := strings.TrimSpace(c.ExecutorID); exec != "" {
+		if rest, ok := strings.CutPrefix(model, exec+":"); ok && strings.TrimSpace(rest) != "" {
+			return strings.TrimSpace(rest)
+		}
+	}
+	if _, id, pinned := splitPreviewModelPin(model); pinned && id != "" {
+		return id
+	}
+	return model
+}
+
+// splitPreviewModelPin reads a preview model that was saved without an
+// executor. A "cli:model" id selects that CLI. An unprefixed concrete id is
+// the historical CodeBuddy pin.
+func splitPreviewModelPin(model string) (engine, id string, pinned bool) {
+	model = strings.TrimSpace(model)
+	if model == "" || model == PreviewDefaultModel || model == "default-model" {
+		return "", model, false
+	}
+	engine, rest, ok := strings.Cut(model, ":")
+	rest = strings.TrimSpace(rest)
+	if ok && previewEngineID(engine) && rest != "" && rest != PreviewDefaultModel && rest != "default-model" {
+		return engine, rest, true
+	}
+	return PreviewBuildExecutor, model, true
+}
+
+func previewEngineID(id string) bool {
+	if id == "" || len(id) > 32 {
+		return false
+	}
+	for i, r := range id {
+		switch {
+		case i == 0 && (r < 'a' || r > 'z'):
+			return false
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9', r == '-':
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 func (c *PreviewContract) Retention() time.Duration {

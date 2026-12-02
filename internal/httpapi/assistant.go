@@ -1696,6 +1696,14 @@ func runAssistantCLI(ctx context.Context, req assistantCLIRequest, user domain.U
 	}
 	attempt := assistantDiagnosticsFrom(ctx).begin(engine, engineModel, req.Resume, user)
 	defer func() { attempt.finish(returnedErr) }()
+	if engine == assistantEngineOpenAI {
+		return runOpenAICompatibleTurn(ctx, req, user, onEvent, engineModel)
+	}
+	// A one-shot report has no native session. Other CLIs already run that
+	// shape as ReviewOnly; CodeBuddy keeps its own report command.
+	if req.ReportOnly && !req.Native && !req.ReviewOnly && engine != assistantEngineCodeBuddy {
+		req.ReviewOnly = true
+	}
 	if engine != assistantEngineCodeBuddy && !req.Native && !req.ReviewOnly {
 		return "", "", errAssistantEngineUnsupported
 	}
