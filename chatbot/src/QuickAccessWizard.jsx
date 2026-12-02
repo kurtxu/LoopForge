@@ -1733,6 +1733,7 @@ export default function QuickAccessWizard({
                         </header>
                         <div className="qa-cred-body">
                           <button type="button" className="qa-btn qa-btn-secondary" disabled={verifyingGit} onClick={() => openCredentialSettings("executors", undefined, { returnToQuickAccess: true })}>执行器配置</button>
+                          <p className="qa-hint">CodeBuddy 不是必填项。可以配置 Codex、Claude、DeepSeek Harness 等 CLI，或直接填写 OpenAI 兼容接口（DeepSeek、OpenRouter、SiliconFlow、自建 vLLM / OneAPI）。</p>
                           <p className="qa-hint">在个人配置中保存后，点击「返回快速接入」继续。</p>
                         </div>
                       </section>

@@ -44,6 +44,7 @@ type userWithConfig struct {
 	ClaudeCodeBaseURL            *string    `gorm:"column:claude_code_base_url"`
 	ClaudeCodeModels             *string    `gorm:"column:claude_code_models"`
 	AgentCLICredentials          *string    `gorm:"column:agent_cli_credentials"`
+	OpenAICompatible             *string    `gorm:"column:openai_compatible"`
 	AssistantDefaults            *string    `gorm:"column:assistant_defaults"`
 	Created                      *time.Time `gorm:"column:created_at"`
 	Updated                      *time.Time `gorm:"column:updated_at"`
@@ -57,7 +58,7 @@ const userSelectColumns = `u.id, u.staff_id, u.login_name, u.chinese_name, u.dep
 	c.gongfeng_refresh_token, c.gongfeng_token_expires_at, c.codebuddy_api_key, c.codebuddy_base_url,
 	COALESCE(c.codebuddy_internet_environment, '') AS codebuddy_internet_environment, c.codebuddy_models,
 	c.codex_api_key, c.codex_base_url, c.codex_models, c.claude_code_api_key, c.claude_code_base_url, c.claude_code_models,
-	c.agent_cli_credentials, c.assistant_defaults,
+	c.agent_cli_credentials, c.openai_compatible, c.assistant_defaults,
 	u.created_at, u.updated_at`
 
 func (r userWithConfig) toDomain() domain.User {
@@ -102,6 +103,9 @@ func (r userWithConfig) toDomain() domain.User {
 	u.ClaudeCodeModels = decodeCLIModels(r.ClaudeCodeModels)
 	if r.AgentCLICredentials != nil {
 		_ = json.Unmarshal([]byte(*r.AgentCLICredentials), &u.AgentCLICredentials)
+	}
+	if r.OpenAICompatible != nil {
+		_ = json.Unmarshal([]byte(*r.OpenAICompatible), &u.OpenAICompatible)
 	}
 	if r.AssistantDefaults != nil {
 		_ = json.Unmarshal([]byte(*r.AssistantDefaults), &u.AssistantDefaults)
@@ -188,6 +192,7 @@ func (r *UsersRepo) PutUser(v domain.User) error {
 		v.CodeBuddyInternetEnvironment = old.CodeBuddyInternetEnvironment
 		v.CodeBuddyModels = old.CodeBuddyModels
 		v.AgentCLICredentials = old.AgentCLICredentials
+		v.OpenAICompatible = old.OpenAICompatible
 		if strings.TrimSpace(v.PlatformRole) == "" {
 			v.PlatformRole = old.PlatformRole
 		}
@@ -263,7 +268,11 @@ func userHasConfig(user domain.User) bool {
 		user.ClaudeCodeAPIKey != "" ||
 		user.ClaudeCodeBaseURL != "" ||
 		len(user.ClaudeCodeModels) > 0 ||
-		len(user.AgentCLICredentials) > 0
+		len(user.AgentCLICredentials) > 0 ||
+		user.OpenAICompatible.APIKey != "" ||
+		user.OpenAICompatible.BaseURL != "" ||
+		user.OpenAICompatible.Label != "" ||
+		len(user.OpenAICompatible.Models) > 0
 }
 
 type UserCredentialUpdate struct {
@@ -284,6 +293,20 @@ type UserCredentialUpdate struct {
 	// AgentCLICredentials updates the agent CLIs by kind; absent fields keep
 	// the stored value. CodeBuddy, Codex and Claude Code stay on their own columns.
 	AgentCLICredentials map[string]AgentCLICredentialUpdate `json:"agentCliCredentials"`
+	// OpenAICompatible updates the direct Chat Completions credential. A nil
+	// value leaves the stored endpoint unchanged.
+	OpenAICompatible *OpenAICompatibleUpdate `json:"openaiCompatible"`
+}
+
+// OpenAICompatibleUpdate edits one user's OpenAI-compatible endpoint.
+// Absent pointer fields keep the stored value. APIKeyClear removes the
+// endpoint, including its Base URL, label and model catalog.
+type OpenAICompatibleUpdate struct {
+	Label       *string            `json:"label"`
+	BaseURL     *string            `json:"baseUrl"`
+	APIKey      string             `json:"apiKey"`
+	APIKeyClear bool               `json:"apiKeyClear"`
+	Models      *[]domain.CLIModel `json:"models"`
 }
 
 type AgentCLICredentialUpdate struct {
@@ -381,6 +404,9 @@ func (r *UsersRepo) updateUserCredentials(id int64, update UserCredentialUpdate)
 	if err := applyAgentCLICredentialUpdates(&user, update.AgentCLICredentials); err != nil {
 		return domain.User{}, err
 	}
+	if err := applyOpenAICompatibleUpdate(&user, update.OpenAICompatible); err != nil {
+		return domain.User{}, err
+	}
 	if update.AssistantDefaults != nil {
 		if !user.HasExecutorCredential(update.AssistantDefaults.Executor) {
 			return domain.User{}, ErrAssistantDefaultExecutorUnavailable
@@ -436,6 +462,7 @@ func (r *UsersRepo) writeUserConfig(v domain.User) error {
 		"codex_api_key":                  nullableString(v.CodexAPIKey), "codex_base_url": nullableString(v.CodexBaseURL), "codex_models": encodeCLIModels(v.CodexModels),
 		"claude_code_api_key": nullableString(v.ClaudeCodeAPIKey), "claude_code_base_url": nullableString(v.ClaudeCodeBaseURL), "claude_code_models": encodeCLIModels(v.ClaudeCodeModels),
 		"agent_cli_credentials": encodeAgentCLICredentials(v.AgentCLICredentials),
+		"openai_compatible":     encodeOpenAICompatible(v.OpenAICompatible),
 		"created_at":            timePtr(v.CreatedAt), "updated_at": timePtr(v.UpdatedAt),
 	}
 	return upsert(r.DB, "user_configs", values)
@@ -507,6 +534,57 @@ func applyAgentCLICredentialUpdates(user *domain.User, updates map[string]AgentC
 	}
 	user.AgentCLICredentials = merged
 	return nil
+}
+
+func applyOpenAICompatibleUpdate(user *domain.User, update *OpenAICompatibleUpdate) error {
+	if update == nil {
+		return nil
+	}
+	if update.APIKeyClear {
+		user.OpenAICompatible = domain.OpenAICompatibleCredential{}
+		return nil
+	}
+	cred := user.OpenAICompatible
+	if value := strings.TrimSpace(update.APIKey); value != "" {
+		cred.APIKey = value
+	}
+	if update.BaseURL != nil {
+		cred.BaseURL = strings.TrimRight(strings.TrimSpace(*update.BaseURL), "/")
+	}
+	if update.Label != nil {
+		label := strings.TrimSpace(*update.Label)
+		if utf8.RuneCountInString(label) > 40 {
+			return fmt.Errorf("提供商名称不能超过 40 个字")
+		}
+		cred.Label = label
+	}
+	if update.Models != nil {
+		models, err := normalizeCLIModels(*update.Models)
+		if err != nil {
+			return err
+		}
+		cred.Models = models
+	}
+	if cred.APIKey != "" && cred.BaseURL == "" {
+		return fmt.Errorf("请填写 OpenAI 兼容接口的 Base URL")
+	}
+	if cred.APIKey == "" && cred.BaseURL == "" && cred.Label == "" && len(cred.Models) == 0 {
+		cred = domain.OpenAICompatibleCredential{}
+	}
+	user.OpenAICompatible = cred
+	return nil
+}
+
+func encodeOpenAICompatible(cred domain.OpenAICompatibleCredential) any {
+	cred.APIKeyConfigured = false
+	if cred.APIKey == "" && cred.BaseURL == "" && cred.Label == "" && len(cred.Models) == 0 {
+		return nil
+	}
+	raw, err := json.Marshal(cred)
+	if err != nil || string(raw) == "{}" || string(raw) == "null" {
+		return nil
+	}
+	return string(raw)
 }
 
 func encodeAgentCLICredentials(creds map[string]domain.AgentCLICredential) any {

@@ -106,7 +106,12 @@ type assistantCredentialRule struct {
 }
 
 var assistantCredentialRules = append([]assistantCredentialRule{
-	{"executors", "执行器", regexp.MustCompile(`配置至少一个 CLI 的凭据|选择已配置个人凭据的执行器`), "", []string{"在个人配置中添加要使用的执行器，再重试"}},
+	{"executors", "执行器", regexp.MustCompile(`配置至少一个 CLI 的凭据|配置至少一个执行器或 OpenAI 兼容接口|选择已配置个人凭据的执行器`), "", []string{"在个人配置中添加要使用的执行器或 OpenAI 兼容接口，再重试"}},
+	{"openaiCompatible", "OpenAI 兼容接口", regexp.MustCompile(`OpenAI 兼容接口[^。\n]{0,40}API Key`), "", []string{
+		"到 LoopForge「个人配置 → OpenAI 兼容接口」填写 Base URL 和 API Key，并添加模型",
+		"这个接口用于澄清、评测、Bot、定时任务和对话；写代码的 LOOP 节点和前端预览仍需要 CLI 执行器",
+		"回到这里重试",
+	}},
 	{"codexApiKey", "Codex API Key", regexp.MustCompile(`(?i)Codex[^。\n]{0,16}API Key`), "", []string{
 		"到 LoopForge「个人配置 → Codex API Key」填写 Key（及 Base URL）并保存，或把执行机器的认证方式切回本机登录",
 		"回到运行重试失败节点",
@@ -117,7 +122,7 @@ var assistantCredentialRules = append([]assistantCredentialRule{
 	}},
 	{"codeBuddyApiKey", "CodeBuddy API Key", regexp.MustCompile(`(?i)CodeBuddy[^。\n]{0,20}(API Key|Key|凭据)`), "https://www.codebuddy.ai/profile/keys", []string{
 		"确认 CodeBuddy 账号所在站点并在该站点创建 API Key：国际站 https://www.codebuddy.ai/profile/keys ，国内站 https://copilot.tencent.com/profile/ ，iOA https://tencent.sso.copilot.tencent.com/profile/keys",
-		"到 LoopForge「个人配置 → CodeBuddy API Key」选择同一网络环境，粘贴 Key 并保存；DeepSeek、OpenAI 等第三方模型的 Key 不能用作 CodeBuddy Key",
+		"到 LoopForge「个人配置 → CodeBuddy API Key」选择同一网络环境，粘贴 Key 并保存；DeepSeek、OpenAI 等第三方模型的 Key 不能用作 CodeBuddy Key，请改填到「OpenAI 兼容接口」",
 		"回到运行重试失败节点",
 	}},
 	{"gitSshKey", "Git SSH 密钥", regexp.MustCompile(`Git SSH (密钥|私钥)`), "", []string{

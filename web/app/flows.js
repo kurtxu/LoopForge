@@ -19,12 +19,18 @@ function setSOPSandboxChoice(wf,value){
 function isPreviewBuildNode(id){return id===PREVIEW_BUILD_NODE_ID}
 function workflowPreviewExecutor(wf){
   const preview=workflowPreviewContract(wf);
-  const model=preview?.model?.trim();
-  return preview?.executorId?.trim()||(model&&!['default','default-model'].includes(model)?'codebuddy':'');
+  const explicit=preview?.executorId?.trim();
+  if(explicit)return explicit;
+  const model=preview?.model?.trim()||'';
+  const prefixed=/^([a-z][a-z0-9-]*):./.exec(model);
+  if(prefixed)return prefixed[1];
+  return model&&!['default','default-model'].includes(model)?'codebuddy':'';
 }
 function workflowPreviewModel(wf){
-  const model=String(workflowPreviewContract(wf)?.model||'').trim();
-  return model==='default'||(model==='default-model'&&workflowPreviewExecutor(wf)==='codebuddy')?'':model;
+  let model=String(workflowPreviewContract(wf)?.model||'').trim();
+  const executor=workflowPreviewExecutor(wf);
+  if(executor&&model.startsWith(executor+':'))model=model.slice(executor.length+1);
+  return model==='default'||(model==='default-model'&&executor==='codebuddy')?'':model;
 }
 function previewModelOptions(executorId){
   return (executorModelCatalogs()[executorId]?.models||[]).filter(m=>m.id!=='default'&&(executorId!=='codebuddy'||m.id!=='default-model'));

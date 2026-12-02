@@ -1181,6 +1181,10 @@ func (h *catalogHandlers) workflows(c *gin.Context) {
 			}
 
 			if id := v.Preview.SelectedExecutorID(); v.Preview.Static() && id != "" {
+				if id == domain.OpenAIAPIKind {
+					c.JSON(http.StatusBadRequest, gin.H{"error": "前端预览需要可执行命令的 CLI。OpenAI 兼容接口只用于澄清、评测、对话等文本能力"})
+					return
+				}
 				if _, supported := repo.BuiltInExecutor(id); !supported {
 					c.JSON(http.StatusBadRequest, gin.H{"error": "前端预览使用了不支持的 CLI：" + id})
 					return

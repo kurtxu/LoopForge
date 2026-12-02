@@ -109,6 +109,23 @@ func TestPreviewContractClampsRetentionTo30Days(t *testing.T) {
 	}
 }
 
+func TestPreviewContractPrefixedModelSelectsExecutor(t *testing.T) {
+	contract := &PreviewContract{Enabled: true, Model: "codex:gpt-5.5"}
+	contract.Normalize()
+	if contract.ExecutorID != "codex" || contract.Model != "gpt-5.5" {
+		t.Fatalf("prefixed preview = %+v", contract)
+	}
+	legacy := &PreviewContract{Enabled: true, Model: "gpt-5.6-terra"}
+	legacy.Normalize()
+	if legacy.ExecutorID != PreviewBuildExecutor || legacy.Model != "gpt-5.6-terra" {
+		t.Fatalf("legacy codebuddy pin = %+v", legacy)
+	}
+	agent := PreviewBuildAgent(contract)
+	if agent.ExecutorID != "codex" || agent.Model != "gpt-5.5" {
+		t.Fatalf("agent = %+v", agent)
+	}
+}
+
 func TestPreviewContractOverridesLegacySyntheticExecutor(t *testing.T) {
 	wf := WorkflowDefinition{
 		Preview: &PreviewContract{Enabled: true, ExecutorID: "claude", Model: "custom"},

@@ -34,6 +34,11 @@ func validateAssistantProvider(req *assistantRequest, user domain.User) error {
 		key, label = user.CodexAPIKey, "Codex"
 	case "claude", "claude-code":
 		key, label = user.ClaudeCodeAPIKey, "Claude Code"
+	case assistantEngineOpenAI:
+		key, label = user.OpenAICompatible.APIKey, "OpenAI 兼容接口"
+		if strings.TrimSpace(user.OpenAICompatible.BaseURL) == "" {
+			return fmt.Errorf("请先在个人配置中配置 OpenAI 兼容接口的 Base URL 和 API Key 后再使用该模型")
+		}
 	default:
 		if runtime.IsAgentCLI(req.Executor) {
 			key, label = user.AgentCLICredentials[req.Executor].APIKey, runtime.AgentCLILabel(req.Executor)

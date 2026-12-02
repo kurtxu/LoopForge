@@ -26,7 +26,7 @@ func normalizeFeatureModel(requested string) (string, error) {
 
 var (
 	errFeatureModel       = errors.New("请选择有效的 CLI 模型")
-	errFeatureCredentials = errors.New("请先在个人配置中配置至少一个 CLI 的凭据")
+	errFeatureCredentials = errors.New("请先在个人配置中配置至少一个执行器或 OpenAI 兼容接口")
 )
 
 func assistantModelUnspecified(model string) bool {
@@ -36,10 +36,8 @@ func assistantModelUnspecified(model string) bool {
 
 func personalDefaultModel(user domain.User) string {
 	engine := user.AssistantDefaults.Executor
-	if engine != "" {
-		if key, _ := assistantEngineCredential(user, engine); key != "" {
-			return featureDefaultModel(user, engine)
-		}
+	if engine != "" && assistantEngineConfigured(user, engine) {
+		return featureDefaultModel(user, engine)
 	}
 	return ""
 }
@@ -54,14 +52,14 @@ func resolveFeatureModel(user domain.User, requested string) (string, error) {
 			return preferred, nil
 		}
 		for _, option := range assistantEngineOptions(user, false) {
-			if option.Configured {
+			if option.Configured && option.Personal {
 				return featureDefaultModel(user, option.ID), nil
 			}
 		}
 		return "", errFeatureCredentials
 	}
 	engine, id := assistantModelEngine(model)
-	if key, _ := assistantEngineCredential(user, engine); key == "" {
+	if !assistantEngineConfigured(user, engine) {
 		return "", errors.New(assistantEngineMissingKey(engine))
 	}
 	if id == assistantDefaultModel || engine == assistantEngineCodeBuddy && codeBuddyIsDefaultModel(id) {
